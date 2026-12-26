@@ -30,8 +30,10 @@ export function createUI(callbacks) {
   const el = {
     bootView: document.getElementById("bootView"),
     loginView: document.getElementById("loginView"),
+    passkeyView: document.getElementById("passkeyView"),
     chatView: document.getElementById("chatView"),
     loginThemeBtn: document.getElementById("loginThemeBtn"),
+    passkeyThemeBtn: document.getElementById("passkeyThemeBtn"),
     chatThemeBtn: document.getElementById("chatThemeBtn"),
     lockBtn: document.getElementById("lockBtn"),
     togglePasswordBtn: document.getElementById("togglePasswordBtn"),
@@ -40,6 +42,11 @@ export function createUI(callbacks) {
     loginNotice: document.getElementById("loginNotice"),
     loginError: document.getElementById("loginError"),
     loginBtn: document.getElementById("loginBtn"),
+    passkeyNotice: document.getElementById("passkeyNotice"),
+    passkeyError: document.getElementById("passkeyError"),
+    pinDots: document.getElementById("pinDots"),
+    keypad: document.getElementById("keypad"),
+    passkeySignOutBtn: document.getElementById("passkeySignOutBtn"),
     peerAvatar: document.getElementById("peerAvatar"),
     peerOnlineDot: document.getElementById("peerOnlineDot"),
     peerName: document.getElementById("peerName"),
@@ -80,6 +87,8 @@ export function createUI(callbacks) {
   let pickerTarget = null;
   let openActionsId = null;
   let toastTimer = null;
+  let pinBuffer = "";
+  let pinBusy = false;
 
   // Populate static button icons
   el.lockBtn.innerHTML = ICONS.lock;
@@ -96,10 +105,12 @@ export function createUI(callbacks) {
     }
     const icon = resolved === "dark" ? ICONS.sun : ICONS.moon;
     el.loginThemeBtn.innerHTML = icon;
+    el.passkeyThemeBtn.innerHTML = icon;
     el.chatThemeBtn.innerHTML = icon;
     const label =
       resolved === "dark" ? "Switch to light mode" : "Switch to dark mode";
     el.loginThemeBtn.title = label;
+    el.passkeyThemeBtn.title = label;
     el.chatThemeBtn.title = label;
     try {
       localStorage.setItem("notes_theme", resolved);
@@ -123,7 +134,101 @@ export function createUI(callbacks) {
   );
 
   el.loginThemeBtn.addEventListener("click", toggleTheme);
+  el.passkeyThemeBtn.addEventListener("click", toggleTheme);
   el.chatThemeBtn.addEventListener("click", toggleTheme);
+
+  // Passkey dots & keypad helpers
+  function renderPinDots() {
+    const dots = el.pinDots.querySelectorAll(".pin-dot");
+    dots.forEach((dot, idx) => {
+      dot.classList.toggle("filled", idx < pinBuffer.length);
+    });
+    el.pinDots.setAttribute(
+      "aria-label",
+      `${pinBuffer.length} of 4 digits entered`
+    );
+  }
+
+  function setKeypadDisabled(disabled) {
+    pinBusy = disabled;
+    el.keypad.querySelectorAll("button").forEach((btn) => {
+      btn.disabled = disabled;
+    });
+  }
+
+  function clearPin() {
+    pinBuffer = "";
+    renderPinDots();
+  }
+
+  function showPasskeyError(message) {
+    el.passkeyError.textContent = message;
+    el.pinDots.classList.remove("shake");
+    void el.pinDots.offsetWidth;
+    el.pinDots.classList.add("shake");
+    setTimeout(() => {
+      el.pinDots.classList.remove("shake");
+      clearPin();
+      setKeypadDisabled(false);
+    }, 380);
+  }
+
+  async function submitPinIfComplete() {
+    if (pinBuffer.length < 4 || pinBusy) return;
+    setKeypadDisabled(true);
+    el.passkeyError.textContent = "";
+    const entered = pinBuffer;
+    if (callbacks.onPasskeySubmit) {
+      await callbacks.onPasskeySubmit(entered);
+    }
+  }
+
+  function appendPinDigit(digit) {
+    if (pinBusy || el.passkeyView.hidden) return;
+    if (!/^[0-9]$/.test(digit)) return;
+    if (pinBuffer.length >= 4) return;
+    pinBuffer += digit;
+    el.passkeyError.textContent = "";
+    renderPinDots();
+    if (pinBuffer.length === 4) {
+      submitPinIfComplete();
+    }
+  }
+
+  el.keypad.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn || btn.disabled) return;
+    const key = btn.dataset.key;
+    const action = btn.dataset.action;
+    if (key !== undefined) {
+      appendPinDigit(key);
+    } else if (action === "backspace") {
+      if (pinBusy) return;
+      pinBuffer = pinBuffer.slice(0, -1);
+      renderPinDots();
+    } else if (action === "clear") {
+      if (pinBusy) return;
+      el.passkeyError.textContent = "";
+      clearPin();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (el.passkeyView.hidden || pinBusy) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      appendPinDigit(e.key);
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      pinBuffer = pinBuffer.slice(0, -1);
+      renderPinDots();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      el.passkeyError.textContent = "";
+      clearPin();
+    }
+  });
 
   // Show/hide password toggle
   el.togglePasswordBtn.addEventListener("click", () => {
@@ -141,6 +246,7 @@ export function createUI(callbacks) {
   function showBoot() {
     el.bootView.hidden = false;
     el.loginView.hidden = true;
+    el.passkeyView.hidden = true;
     el.chatView.hidden = true;
   }
 
@@ -148,6 +254,7 @@ export function createUI(callbacks) {
     resetChatState();
     el.bootView.hidden = true;
     el.loginView.hidden = false;
+    el.passkeyView.hidden = true;
     el.chatView.hidden = true;
     el.passwordInput.value = "";
     el.passwordInput.type = "password";
@@ -163,16 +270,35 @@ export function createUI(callbacks) {
     requestAnimationFrame(() => el.usernameInput.focus());
   }
 
-  function showChat(myUid, partnerUid) {
+  function showPasskey(notice = "") {
+    resetChatState();
+    el.bootView.hidden = true;
+    el.loginView.hidden = true;
+    el.passkeyView.hidden = false;
+    el.chatView.hidden = true;
+    el.passkeyError.textContent = "";
+    if (notice) {
+      el.passkeyNotice.textContent = notice;
+      el.passkeyNotice.hidden = false;
+    } else {
+      el.passkeyNotice.textContent = "";
+      el.passkeyNotice.hidden = true;
+    }
+    clearPin();
+    setKeypadDisabled(false);
+  }
+
+  function showChat(myUid, partnerDisplayName) {
     currentUid = myUid;
     el.bootView.hidden = true;
     el.loginView.hidden = true;
+    el.passkeyView.hidden = true;
     el.chatView.hidden = false;
 
-    const partner = getAccountByUid(partnerUid);
-    el.peerName.textContent = partner.displayName;
-    el.peerAvatar.textContent = getInitials(partner.displayName);
-    el.typingText.textContent = `${partner.displayName} is typing`;
+    const name = partnerDisplayName || "Contact";
+    el.peerName.textContent = name;
+    el.peerAvatar.textContent = getInitials(name);
+    el.typingText.textContent = `${name} is typing`;
 
     el.messagesList.innerHTML = "";
     const loading = document.createElement("div");
@@ -952,6 +1078,8 @@ export function createUI(callbacks) {
     el,
     showBoot,
     showLogin,
+    showPasskey,
+    showPasskeyError,
     showChat,
     resetChatState,
     showToast,

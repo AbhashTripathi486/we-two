@@ -396,6 +396,131 @@ button:disabled {
   color: var(--text-muted);
 }
 
+/* ---------- 4-Digit Passkey View ---------- */
+
+.passkey-card {
+  max-width: 340px;
+  text-align: center;
+  padding: 32px 26px 24px;
+}
+
+.passkey-card .login-mark {
+  margin: 0 auto 16px;
+}
+
+.passkey-card .login-notice {
+  text-align: center;
+}
+
+.pin-dots {
+  margin: 24px 0 8px;
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
+
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: transparent;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.pin-dot.filled {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.1);
+}
+
+.pin-dots.shake {
+  animation: pinShake 0.36s ease;
+}
+
+.pin-dots.shake .pin-dot {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+.pin-error {
+  min-height: 20px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.pin-error:empty {
+  display: block;
+}
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  max-width: 246px;
+  margin: 0 auto;
+}
+
+.key-btn {
+  height: 58px;
+  border-radius: 50%;
+  width: 58px;
+  margin: 0 auto;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 21px;
+  font-weight: 500;
+  display: grid;
+  place-items: center;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s ease, transform 0.08s ease;
+}
+
+.key-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.key-btn:active:not(:disabled) {
+  transform: scale(0.93);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.key-btn.key-muted {
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.key-btn.key-muted:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.link-btn {
+  margin-top: 22px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-muted);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.link-btn:hover {
+  color: var(--text-secondary);
+  background: var(--surface-subtle);
+}
+
 /* ---------- Chat Shell ---------- */
 
 .chat-shell {

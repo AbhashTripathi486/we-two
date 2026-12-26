@@ -24,6 +24,8 @@ import {
 import {
   resolveLoginEmail,
   getPartnerUid,
+  getPartnerAccount,
+  verifyUserPasskey,
   toDate,
   throttle
 } from "./utils.js";
@@ -34,11 +36,16 @@ import { createUI } from "./ui.js";
 document.title = PRIVACY.neutralTitle;
 
 // Runtime state
+let signedInUser = null;
 let activeUser = null;
 let partnerUid = null;
 let replyTarget = null;
 let latestMessages = [];
 let latestPartnerMeta = null;
+
+let isUnlocked = false;
+let unlockOnNextAuth = false;
+let failedPasskeyAttempts = 0;
 
 let unsubMessages = null;
 let unsubPartnerMeta = null;
@@ -52,6 +59,33 @@ let pendingLogoutNotice = "";
 let lastMarkedReadMsgId = null;
 
 const ui = createUI({
+  async onPasskeySubmit(pin) {
+    if (!signedInUser) return;
+    try {
+      const ok = await verifyUserPasskey(signedInUser, pin);
+      if (ok) {
+        failedPasskeyAttempts = 0;
+        isUnlocked = true;
+        await startChatSession(signedInUser);
+        return;
+      }
+
+      failedPasskeyAttempts += 1;
+      const remaining = PRIVACY.maxPasskeyAttempts - failedPasskeyAttempts;
+      if (remaining <= 0) {
+        failedPasskeyAttempts = 0;
+        await fullSignOut("Too many incorrect passcodes. Please sign in again.");
+      } else {
+        ui.showPasskeyError(
+          `Incorrect passcode · ${remaining} ${remaining === 1 ? "try" : "tries"} left`
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      ui.showPasskeyError(err.message || "Could not verify passcode.");
+    }
+  },
+
   onReply(msg) {
     replyTarget = {
       id: msg.id,
@@ -191,7 +225,7 @@ function resetIdleTimer() {
   if (idleTimer) clearTimeout(idleTimer);
   const timeoutMs = PRIVACY.idleTimeoutMinutes * 60 * 1000;
   idleTimer = setTimeout(() => {
-    lockAndSignOut("Locked after inactivity.");
+    lockToPasskey("Locked after inactivity.");
   }, timeoutMs);
 }
 
@@ -254,14 +288,44 @@ function teardownSubscriptions() {
   }
 }
 
-async function lockAndSignOut(notice = "") {
-  pendingLogoutNotice = notice;
+async function lockToPasskey(notice = "") {
   const uid = activeUser?.uid;
+  stopTypingNow();
+  isUnlocked = false;
+  activeUser = null;
+  partnerUid = null;
+  latestMessages = [];
+  latestPartnerMeta = null;
+  replyTarget = null;
+  lastMarkedReadMsgId = null;
+  failedPasskeyAttempts = 0;
+
+  stopSessionMonitors();
+  teardownSubscriptions();
+
+  if (signedInUser) {
+    ui.showPasskey(notice);
+  } else {
+    ui.showLogin(notice);
+  }
+
+  if (uid) {
+    setOnlineStatus(uid, false).catch(() => {});
+  }
+}
+
+async function fullSignOut(notice = "") {
+  pendingLogoutNotice = notice;
+  const uid = activeUser?.uid || signedInUser?.uid;
+  isUnlocked = false;
+  unlockOnNextAuth = false;
+  failedPasskeyAttempts = 0;
+
   stopTypingNow();
   stopSessionMonitors();
   teardownSubscriptions();
 
-  if (uid) {
+  if (uid && activeUser) {
     // Best-effort offline update with a short timeout so sign-out never hangs
     await Promise.race([
       setOnlineStatus(uid, false).catch(() => {}),
@@ -280,11 +344,12 @@ async function lockAndSignOut(notice = "") {
 async function startChatSession(user) {
   activeUser = user;
   partnerUid = getPartnerUid(user.uid);
+  const partner = getPartnerAccount(user);
   latestMessages = [];
   latestPartnerMeta = null;
   lastMarkedReadMsgId = null;
 
-  ui.showChat(user.uid, partnerUid);
+  ui.showChat(user.uid, partner.displayName);
   startSessionMonitors(user.uid);
 
   try {
@@ -364,9 +429,11 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
 
   try {
     await persistenceReady;
+    unlockOnNextAuth = true;
     const cred = await signInWithEmailAndPassword(auth, resolved.email, password);
 
     if (!ALLOWED_UIDS.includes(cred.user.uid)) {
+      unlockOnNextAuth = false;
       await signOut(auth);
       ui.el.loginError.textContent = "This account does not have access.";
       return;
@@ -375,6 +442,7 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
     ui.el.usernameInput.value = "";
     ui.el.passwordInput.value = "";
   } catch (err) {
+    unlockOnNextAuth = false;
     console.error(err);
     if (
       err.code === "auth/invalid-credential" ||
@@ -395,9 +463,14 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
   }
 });
 
-// Lock / Sign out button
+// Lock button (keeps session behind 4-digit passcode)
 ui.el.lockBtn.addEventListener("click", () => {
-  lockAndSignOut("");
+  lockToPasskey("");
+});
+
+// Sign out completely from the passcode screen
+ui.el.passkeySignOutBtn.addEventListener("click", () => {
+  fullSignOut("");
 });
 
 // Cancel reply button
@@ -459,15 +532,19 @@ ui.el.composerForm.addEventListener("submit", async (e) => {
   }
 });
 
-// Auth state listener (wait for session persistence setup first)
+// Auth state listener (wait for persistence setup first)
 persistenceReady.finally(() => {
   onAuthStateChanged(auth, async (user) => {
     if (!user) {
+      signedInUser = null;
       activeUser = null;
       partnerUid = null;
       latestMessages = [];
       latestPartnerMeta = null;
       replyTarget = null;
+      isUnlocked = false;
+      unlockOnNextAuth = false;
+      failedPasskeyAttempts = 0;
       stopSessionMonitors();
       teardownSubscriptions();
       const notice = pendingLogoutNotice;
@@ -482,7 +559,23 @@ persistenceReady.finally(() => {
       return;
     }
 
-    if (activeUser && activeUser.uid === user.uid) return;
-    await startChatSession(user);
+    signedInUser = user;
+
+    if (unlockOnNextAuth) {
+      unlockOnNextAuth = false;
+      isUnlocked = true;
+      failedPasskeyAttempts = 0;
+      await startChatSession(user);
+      return;
+    }
+
+    if (isUnlocked) {
+      if (activeUser && activeUser.uid === user.uid) return;
+      await startChatSession(user);
+      return;
+    }
+
+    // Returning session on this browser: stay completely locked until 4-digit passcode is entered.
+    ui.showPasskey("");
   });
 });

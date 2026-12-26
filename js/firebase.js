@@ -1,11 +1,11 @@
-// Centralized Firebase SDK imports (v12.7.0) with session-only auth persistence.
+// Centralized Firebase SDK imports (v12.7.0) with persistent auth gated by 4-digit passcode.
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js";
 
 import {
   getAuth,
   setPersistence,
-  browserSessionPersistence,
+  browserLocalPersistence,
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged
@@ -33,12 +33,13 @@ const app = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
-// Keep sessions alive only while the browser tab/window stays open.
+// Keep Firebase session on this browser so returning users only enter their 4-digit passcode.
+// Messages remain completely hidden & unloaded until unlocked. "Sign out" clears this session.
 export const persistenceReady = setPersistence(
   auth,
-  browserSessionPersistence
+  browserLocalPersistence
 ).catch((err) => {
-  console.warn("Could not enforce session persistence:", err);
+  console.warn("Could not enforce auth persistence:", err);
 });
 
 export {

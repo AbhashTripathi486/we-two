@@ -3,8 +3,8 @@
 A minimal, discreet 1-on-1 real-time chat app built with vanilla HTML/CSS/JS and Firebase (`twofold-chat`).
 
 ## Features
-- **Username & password login** (backed by Firebase Auth; direct email login also works)
-- **Discreet browser presence:** neutral tab title & icon (`Study Notes`), session-only login (auto-signs out when the tab closes), and idle auto-lock (10 min default)
+- **Username & password login + 4-digit passcode unlock** — sign in once with your username (or email) + Firebase password; after that, unlock instantly with your 4-digit passcode keypad
+- **Discreet browser presence:** neutral tab title & icon (`Study Notes`), locked behind the 4-digit passcode on every tab reopen/refresh (no messages loaded while locked), 10-minute idle auto-lock, and a **Sign out** button to completely clear the saved session from Chrome
 - **Clean light & dark mode** toggle
 - **Full core chat features:**
   - Real-time messaging with date dividers & grouped bubbles
@@ -17,25 +17,17 @@ A minimal, discreet 1-on-1 real-time chat app built with vanilla HTML/CSS/JS and
   - Sent & Seen read receipts
   - Scroll-to-bottom button with unread badge
 
-## 1. Configure Usernames & Display Names
-Open [js/config.js](js/config.js) and fill in the Firebase Auth email and preferred display name for each account inside `ACCOUNTS`:
+## 1. Verify Accounts & Passcodes
+Open [js/config.js](js/config.js) to confirm:
+- Each account's `uid` matches the right email in **Firebase Console → Authentication**.
+- Both usernames (`me` / `her`) and `displayName` values are set how you like.
 
-```js
-export const ACCOUNTS = {
-  yourname: {
-    email: "your-firebase-email@example.com",
-    uid: "JPW9q400AthxTFcMSnEyROuHouL2",
-    displayName: "Your Name"
-  },
-  hername: {
-    email: "her-firebase-email@example.com",
-    uid: "EYZYhmwFMTQKDr8CpnlWysH8CeY2",
-    displayName: "Her Name"
-  }
-};
-```
-
-> Until the emails are added in `ACCOUNTS`, you can still sign in using the full email address directly.
+How the **4-digit passcode** works:
+- First login on a browser uses username (or email) + Firebase password.
+- Every reload, tab reopen, or idle lock returns to the **4-digit keypad** (no messages are loaded or displayed until unlocked).
+- After **5 wrong passcode attempts**, the app automatically signs out completely to the full password login.
+- Tapping the header **Lock** button returns to the keypad; tapping **Sign out & use password** clears the saved session completely from Chrome.
+- Passcodes are stored in `js/config.js` as salted SHA-256 hashes (not plaintext). Note that a 4-digit client-side passcode is a convenience lock — real account security is enforced by Firebase Auth & [firestore.rules](firestore.rules).
 
 ## 2. Apply Firestore Security Rules
 1. Open the [Firebase Console](https://console.firebase.google.com/) → **twofold-chat** → **Firestore Database** → **Rules**.

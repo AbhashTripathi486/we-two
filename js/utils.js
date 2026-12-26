@@ -107,6 +107,15 @@ export function resolveLoginEmail(rawIdentifier) {
   return { error: "Incorrect username or password." };
 }
 
+export function getAccountByEmail(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  if (!clean) return null;
+  const entry = Object.entries(ACCOUNTS).find(
+    ([, acc]) => acc.email && acc.email.trim().toLowerCase() === clean
+  );
+  return entry ? { username: entry[0], ...entry[1] } : null;
+}
+
 export function getAccountByUid(uid) {
   const entry = Object.entries(ACCOUNTS).find(([, acc]) => acc.uid === uid);
   if (!entry) {
@@ -115,8 +124,41 @@ export function getAccountByUid(uid) {
   return { username: entry[0], ...entry[1] };
 }
 
+export function getPartnerAccount(user) {
+  const myEmail = String(user?.email || "").trim().toLowerCase();
+  if (myEmail) {
+    const otherByEmail = Object.entries(ACCOUNTS).find(
+      ([, acc]) => acc.email && acc.email.trim().toLowerCase() !== myEmail
+    );
+    if (otherByEmail) return { username: otherByEmail[0], ...otherByEmail[1] };
+  }
+  const partnerUid = getPartnerUid(user?.uid);
+  return getAccountByUid(partnerUid);
+}
+
 export function getPartnerUid(myUid) {
   return ALLOWED_UIDS.find((id) => id !== myUid) || null;
+}
+
+export async function hashPasskey(salt, pin) {
+  if (!window.crypto?.subtle) {
+    throw new Error("Passcode unlock requires HTTPS or localhost.");
+  }
+  const encoded = new TextEncoder().encode(`${salt}:${pin}`);
+  const digest = await window.crypto.subtle.digest("SHA-256", encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function verifyUserPasskey(user, pin) {
+  const account =
+    getAccountByEmail(user?.email) || getAccountByUid(user?.uid);
+  if (!account || !account.passkeyHash || !account.passkeySalt) {
+    return false;
+  }
+  const computed = await hashPasskey(account.passkeySalt, String(pin || ""));
+  return computed === account.passkeyHash;
 }
 
 export function getInitials(name) {
